@@ -32,21 +32,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl g++ git iproute2 libnuma1 python3.12 python3.12-dev python3.12-venv \
     && rm -rf /var/lib/apt/lists/* \
     && curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh \
-    && uv venv --python python3.12 "$VENV"
+    && uv venv --seed --python python3.12 "$VENV"
 
 ENV PATH="$VENV/bin:/usr/local/bin:/usr/bin:/bin"
 
-# Install ROCm 10.x runtime + gfx1151 device libs first (smaller layer commit)
-RUN uv pip install --python "$VENV/bin/python" --prerelease=allow \
-      --index "$ROCM_INDEX_URL" \
-      --default-index https://pypi.org/simple \
-      rocm-sdk-core rocm-sdk-libraries rocm-sdk-device-gfx1151 \
-    && rm -rf /root/.cache/uv /root/.cache/pip
+# Install ROCm 10.x runtime + gfx1151 device libs first (smaller layer commit;
+# use pip because newer uv rejects ROCm 10.4's "amdclang++" console_scripts entry point)
+RUN "$VENV/bin/python" -m pip install --no-cache-dir --pre \
+      --index-url "$ROCM_INDEX_URL" \
+      --extra-index-url https://pypi.org/simple \
+      rocm-sdk-core rocm-sdk-libraries rocm-sdk-device-gfx1151
 
 # Install PyTorch ROCm + gfx1151 kernels + Triton + HF download tools
-RUN uv pip install --python "$VENV/bin/python" --prerelease=allow \
-      --index "$ROCM_INDEX_URL" \
-      --default-index https://pypi.org/simple \
+RUN "$VENV/bin/python" -m pip install --no-cache-dir --pre \
+      --index-url "$ROCM_INDEX_URL" \
+      --extra-index-url https://pypi.org/simple \
       torch amd-torch-device-gfx1151 torchvision amd-torchvision-device-gfx1151 torchaudio triton \
     && "$VENV/bin/python" -c "import torch; assert torch.version.hip, f'Expected ROCm torch, got {torch.__version__}'; print('ROCm torch OK:', torch.__version__, 'HIP:', torch.version.hip)" \
     && uv pip install --python "$VENV/bin/python" huggingface_hub hf_transfer hf_xet \
@@ -72,9 +72,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
        | sh -s -- -y --profile minimal --default-toolchain stable \
-    && uv pip install --python "$VENV/bin/python" --prerelease=allow \
-      --index "$ROCM_INDEX_URL" \
-      --default-index https://pypi.org/simple \
+    && "$VENV/bin/python" -m pip install --no-cache-dir --pre \
+      --index-url "$ROCM_INDEX_URL" \
+      --extra-index-url https://pypi.org/simple \
       rocm-sdk-devel \
     && uv pip install --python "$VENV/bin/python" \
       "cmake>=3.26.1,<4" ninja pybind11 "packaging>=24.2" wheel \
@@ -150,10 +150,11 @@ ENV ROCM_PATH=/opt/rocm-core \
     PATH="$VENV/bin:/opt/rocm-core/bin:/usr/local/bin:/usr/bin:/bin"
 
 # Install prebuilt upstream vLLM wheel + runtime deps + optional vLLM-ERNIE
-RUN uv pip install --python "$VENV/bin/python" --prerelease=allow \
+RUN uv pip install --python "$VENV/bin/python" \
       -r /opt/vllm-reqs/common.txt \
-      "mistral-common[image]>=2.0.0rc1" \
       "numba>=0.60" "grpcio>=1.70" "grpcio-reflection>=1.70" "packaging>=24.2" scipy gguf \
+    && uv pip install --python "$VENV/bin/python" --prerelease=if-necessary-or-explicit \
+      "mistral-common[image]>=2.0.0rc1" \
     && uv pip install --python "$VENV/bin/python" --no-deps /opt/wheels/vllm-*.whl \
     && if [ "$INSTALL_VLLM_ERNIE" = "1" ]; then \
          git clone --depth 1 https://github.com/baidu/vLLM-ERNIE.git /opt/vllm-ernie \
